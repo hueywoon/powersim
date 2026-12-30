@@ -1,8 +1,17 @@
 library(shiny)
 library(ggplot2)
 
+default_params <- list(
+  mu_exp = 10,
+  sd_exp = 5,
+  n_exp = 2L,
+  mu_ctrl = 10,
+  sd_ctrl = 5,
+  n_ctrl = 2L
+)
+
 ui <- fluidPage(
-  titlePanel("Effect size, variability, sample size, and power simulation"),
+  titlePanel("Effect of effect size, variability, and sample size on statistical power"),
   sidebarLayout(
     sidebarPanel(
       h4("Experimental population"),
@@ -27,15 +36,24 @@ ui <- fluidPage(
 )
 
 server <- function(input, output, session) {
+  reset_trig <- reactiveVal(0L)
+  use_defaults <- reactiveVal(FALSE)
+  
   observeEvent(input$reset, {
-    updateNumericInput(session, "mu_exp", value = 10)
-    updateNumericInput(session, "sd_exp", value = 5)
-    updateNumericInput(session, "n_exp", value = 2)
-    updateNumericInput(session, "mu_ctrl", value = 10)
-    updateNumericInput(session, "sd_ctrl", value = 5)
-    updateNumericInput(session, "n_ctrl", value = 2)
+    updateNumericInput(session, "mu_exp", value = default_params$mu_exp)
+    updateNumericInput(session, "sd_exp", value = default_params$sd_exp)
+    updateNumericInput(session, "n_exp", value = default_params$n_exp)
+    updateNumericInput(session, "mu_ctrl", value = default_params$mu_ctrl)
+    updateNumericInput(session, "sd_ctrl", value = default_params$sd_ctrl)
+    updateNumericInput(session, "n_ctrl", value = default_params$n_ctrl)
     updateNumericInput(session, "seed", value = 42)
+    use_defaults(TRUE)
+    reset_trig(reset_trig() + 1L)
   })
+  
+  observeEvent(input$draw, {
+    use_defaults(FALSE)
+  }, ignoreInit = TRUE)
   
   params <- reactive({
     req(input$mu_exp, input$sd_exp, input$n_exp, input$mu_ctrl, input$sd_ctrl, input$n_ctrl)
@@ -53,17 +71,26 @@ server <- function(input, output, session) {
     )
   })
   
-  samples <- eventReactive(input$draw, {
-    p <- params()
-    if (!is.null(input$seed) && !is.na(input$seed)) {
-      set.seed(as.integer(input$seed))
-    }
-    list(
-      exp = rnorm(p$n_exp, mean = p$mu_exp, sd = p$sd_exp),
-      ctrl = rnorm(p$n_ctrl, mean = p$mu_ctrl, sd = p$sd_ctrl),
-      params = p
-    )
-  }, ignoreNULL = FALSE)
+  samples <- eventReactive(
+    list(input$draw, reset_trig()),
+    {
+      if (isTRUE(use_defaults())) {
+        p <- default_params
+        set.seed(42L)
+      } else {
+        p <- params()
+        if (!is.null(input$seed) && !is.na(input$seed)) {
+          set.seed(as.integer(input$seed))
+        }
+      }
+      list(
+        exp = rnorm(p$n_exp, mean = p$mu_exp, sd = p$sd_exp),
+        ctrl = rnorm(p$n_ctrl, mean = p$mu_ctrl, sd = p$sd_ctrl),
+        params = p
+      )
+    },
+    ignoreNULL = FALSE
+  )
   
   test_res <- reactive({
     s <- samples()
